@@ -1,0 +1,132 @@
+// Gameboxd data model.
+// v1 is single-user (one seeded User), but every per-person table carries a
+// userId so friends can be added later without reshaping the data.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  bio       String   @default("")
+  steamId   String?  // 64-bit SteamID, set from Settings
+  lastSteamSync DateTime?
+  createdAt DateTime @default(now())
+
+  games      UserGame[]
+  logs       Log[]
+  lists      List[]
+  ownerships SteamOwnership[]
+}
+
+// One row per game we know about. `key` is a stable external id:
+// "steam-<appid>" or "igdb-<id>".
+model Game {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  steamAppId  Int?     @unique
+  igdbId      Int?     @unique
+  title       String
+  year        Int?
+  developer   String?
+  summary     String?
+  coverUrl    String?
+  backdropUrl String?
+  genres      String   @default("") // comma separated
+  platforms   String   @default("") // comma separated
+  detailsFetchedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  userGames  UserGame[]
+  logs       Log[]
+  listItems  ListItem[]
+  ownerships SteamOwnership[]
+}
+
+// The person's current relationship with a game (the Played / Like / Backlog
+// buttons, their latest rating and status, and favourites).
+model UserGame {
+  userId     String
+  gameId     String
+  played     Boolean  @default(false)
+  liked      Boolean  @default(false)
+  backlog    Boolean  @default(false)
+  rating     Int?     // half stars: 1..10
+  status     String?  // PLAYING | COMPLETED | HUNDRED | SHELVED | ABANDONED
+  favouriteRank Int?  // 1..4 when shown on the profile
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([userId, gameId])
+}
+
+// A diary entry: one play-through or session the person logged.
+model Log {
+  id        String   @id @default(cuid())
+  userId    String
+  gameId    String
+  playedOn  DateTime
+  replay    Boolean  @default(false)
+  status    String   // see UserGame.status
+  platform  String?
+  hours     Float?
+  rating    Int?     // half stars: 1..10
+  liked     Boolean  @default(false)
+  review    String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@index([userId, playedOn])
+}
+
+model List {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String   @default("")
+  ranked      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items ListItem[]
+}
+
+model ListItem {
+  listId   String
+  gameId   String
+  position Int
+
+  list List @relation(fields: [listId], references: [id], onDelete: Cascade)
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([listId, gameId])
+}
+
+// What Steam says the person owns, refreshed on every sync.
+model SteamOwnership {
+  userId           String
+  gameId           String
+  playtimeMinutes  Int      @default(0)
+  playtime2Weeks   Int      @default(0)
+  lastPlayedAt     DateTime?
+  achievementsDone  Int?
+  achievementsTotal Int?
+  achievementsFetchedAt DateTime?
+  syncedAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([userId, gameId])
+}
